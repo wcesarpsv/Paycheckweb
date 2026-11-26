@@ -1,28 +1,51 @@
 'use client';
-import { useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
 
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+import { useState } from 'react';
+import { browserAuth, request } from '../../lib/browser-api';
+import { LanguageSwitch, useLanguage } from '../language';
+
 export default function Login() {
-  const [email,setEmail]=useState(''); const [password,setPassword]=useState('');
-  const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
-  async function submit(e){
-    e.preventDefault();setBusy(true);setError('');
+  const { t, message } = useLanguage();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
     try {
-      const {data,error:authError}=await supabase.auth.signInWithPassword({email,password});
-      if(authError) throw new Error('E-mail ou senha inválidos.');
-      const response=await fetch('/api/me',{headers:{Authorization:'Bearer '+data.session.access_token},cache:'no-store'});
-      if(!response.ok){await supabase.auth.signOut();throw new Error('Usuário sem acesso ativo ao PaycheckRB.');}
+      const form = new FormData(e.currentTarget);
+      const auth = browserAuth();
+      const { error } = await auth.signInWithPassword({ email: form.get('email'), password: form.get('password') });
+      if (error) {
+        setError('credentials');
+        return;
+      }
+      try {
+        await request('/api/me');
+      } catch (error) {
+        await auth.signOut();
+        throw error;
+      }
       window.location.assign('/dashboard');
-    }catch(err){setError(err.message)}finally{setBusy(false)}
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
-  return <main style={{maxWidth:420,margin:'10vh auto',padding:28,background:'white',borderRadius:16,boxShadow:'0 8px 30px #0001'}}>
-    <h1>PaycheckRB</h1><p>Acesse sua conta para registrar seu ponto.</p>
-    <form onSubmit={submit} style={{display:'grid',gap:14}}>
-      <label>E-mail<input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} style={{display:'block',width:'100%',padding:12,boxSizing:'border-box'}} /></label>
-      <label>Senha<input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} style={{display:'block',width:'100%',padding:12,boxSizing:'border-box'}} /></label>
-      {error&&<p role="alert" style={{color:'#b42318'}}>{error}</p>}
-      <button disabled={busy} style={{padding:14,border:0,borderRadius:8,background:'#2055ca',color:'white'}}>{busy?'Entrando...':'Entrar'}</button>
-    </form><p style={{fontSize:12,color:'#667085'}}>Contas são cadastradas pelo administrador.</p>
+
+  return <main>
+    <header className="app-header"><a href="/" className="brand">Paycheck<span>RB</span></a><LanguageSwitch /></header>
+    <section className="card stack" style={{ maxWidth: 440, margin: 'clamp(1rem, 8vh, 5rem) auto' }}>
+      <h1>{t('Sign in', 'Entrar')}</h1>
+      <form onSubmit={submit} className="stack">
+        <label>{t('Email', 'E-mail')}<input name="email" type="email" required autoComplete="username" /></label>
+        <label>{t('Password', 'Senha')}<input name="password" type="password" required autoComplete="current-password" /></label>
+        {error && <p role="alert" className="error">{error === 'credentials' ? t('Invalid email or password.', 'E-mail ou senha inválidos.') : message(error)}</p>}
+        <button className="button" disabled={busy}>{busy ? t('Signing in…', 'Entrando…') : t('Sign in', 'Entrar')}</button>
+      </form>
+      <p className="muted">{t('Your administrator creates your account.', 'Seu administrador cadastra sua conta.')}</p>
+    </section>
   </main>;
 }

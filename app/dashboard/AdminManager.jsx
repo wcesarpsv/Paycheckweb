@@ -1,52 +1,136 @@
 'use client';
-import {useEffect,useState} from 'react';
-import {createClient} from '@supabase/supabase-js';
-const supabase=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
-const money=v=>new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD'}).format(Number(v)||0);
-const field={width:'100%',boxSizing:'border-box',border:'1px solid #cbd5e1',borderRadius:9,padding:'11px 12px',fontSize:15,background:'white'};
-const btn={border:0,borderRadius:9,padding:'11px 16px',background:'#2563eb',color:'white',cursor:'pointer',fontWeight:700};
-export default function AdminManager({kind}){
- const [data,setData]=useState({roles:[],employees:[]}),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[editing,setEditing]=useState(null);
- const [form,setForm]=useState({name:'',email:'',password:'',role_id:'',is_admin:false,hourly_rate:25,active:true,pay_type:'hourly',daily_rate:0,pay_type:'hourly',daily_rate:0});
- async function api(action,payload){
-  const {data:session}=await supabase.auth.getSession();if(!session.session)throw new Error('Sessão expirada. Entre novamente.');
-  const r=await fetch('/api/admin',{method:action?'POST':'GET',headers:{Authorization:'Bearer '+session.session.access_token,...(action?{'Content-Type':'application/json'}:{})},body:action?JSON.stringify({action,payload}):undefined,cache:'no-store'});
-  const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro ao carregar');return j;
- }
- async function refresh(){setLoading(true);try{setData(await api());setMessage('')}catch(e){setMessage(e.message)}finally{setLoading(false)}}
- useEffect(()=>{refresh()},[]);
- const roles=data.roles||[],employees=data.employees||[],roleMode=kind==='roles';
- function startEdit(item){setEditing(item.id);setForm({...item,password:''});setMessage('')}
- function reset(){setEditing(null);setForm({name:'',email:'',password:'',role_id:'',is_admin:false,hourly_rate:25,active:true});}
- async function workflowPay(id,p){const {data:session}=await supabase.auth.getSession();const r=await fetch('/api/workflow',{method:'POST',headers:{Authorization:'Bearer '+session.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({action:'employee_pay',payload:{id,pay_type:p.pay_type||'hourly',daily_rate:Number(p.daily_rate)||0}})});const j=await r.json();if(!r.ok)throw Error(j.error||'Erro ao salvar pagamento')}
- async function submit(e){
-  e.preventDefault();setBusy(true);setMessage('');
-  try{
-   const action=roleMode?(editing?'role_update':'role_create'):(editing?'employee_update':'employee_create');
-   await api(action,{...form,id:editing||undefined,role_id:Number(form.role_id),hourly_rate:Number(form.hourly_rate)});
-   if(!roleMode&&editing){await workflowPay(editing,form)}reset();await refresh();setMessage('Alterações salvas com sucesso.');
-  }catch(e){setMessage(e.message)}finally{setBusy(false)}
- }
- return <div style={{display:'grid',gap:20}}>
-  <form onSubmit={submit} style={{background:'white',border:'1px solid #e2e8f0',borderRadius:16,padding:22,display:'grid',gap:14}}>
-   <h2 style={{margin:0,fontSize:20}}>{editing?'Editar':'Cadastrar'} {roleMode?'classificação':'funcionário'}</h2>
-   <label>Nome<input required minLength={2} style={field} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} disabled={!!editing&&!roleMode}/></label>
-   {roleMode?<label>Valor por hora (CAD)<input required type="number" min="0" max="10000" step="0.01" style={field} value={form.hourly_rate} onChange={e=>setForm({...form,hourly_rate:e.target.value})}/></label>:<>
-    <label>Email/login<input required type="email" style={field} disabled={!!editing} value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label>
-    {!editing&&<label>Senha inicial (mínimo 8 caracteres)<input required minLength={8} type="password" autoComplete="new-password" style={field} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label>}
-    <label>Classificação<select required style={field} value={form.role_id||''} onChange={e=>setForm({...form,role_id:e.target.value})}><option value="">Selecione</option>{roles.filter(r=>r.active||r.id===Number(form.role_id)).map(r=><option key={r.id} value={r.id}>{r.name} — {money(r.hourly_rate)}/h</option>)}</select></label>
-    {editing&&<><label>Modalidade de pagamento<select style={field} value={form.pay_type||'hourly'} onChange={e=>setForm({...form,pay_type:e.target.value})}><option value="hourly">Por hora</option><option value="daily">Por diária</option></select></label>{form.pay_type==='daily'&&<label>Valor da diária (CAD)<input type="number" min="0" step="0.01" style={field} value={form.daily_rate||0} onChange={e=>setForm({...form,daily_rate:e.target.value})}/></label>}</>}
-    <label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" checked={!!form.is_admin} onChange={e=>setForm({...form,is_admin:e.target.checked})}/> Administrador</label>
-   </>}
-   {editing&&<label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" checked={!!form.active} onChange={e=>setForm({...form,active:e.target.checked})}/> Ativo</label>}
-   <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button style={btn} disabled={busy||loading}>{busy?'Salvando...':editing?'Salvar alterações':'Cadastrar'}</button>{editing&&<button type="button" onClick={reset} style={{...btn,background:'#64748b'}}>Cancelar</button>}</div>
-  </form>
-  {message&&<p role="status" style={{background:'#eff6ff',borderRadius:10,padding:14,margin:0}}>{message}</p>}
-  <section style={{background:'white',border:'1px solid #e2e8f0',borderRadius:16,padding:20,overflowX:'auto'}}>
-   <h2 style={{fontSize:20,margin:'0 0 15px'}}>{roleMode?'Classificações cadastradas':'Funcionários cadastrados'}</h2>
-   {loading?<p>Carregando...</p>:<table style={{width:'100%',borderCollapse:'collapse',fontSize:14,textAlign:'left'}}><thead><tr>{(roleMode?['Nome','Valor/hora','Status','Ação']:['Nome','Email','Classificação','Valor/hora','Perfil','Status','Ação']).map(t=><th key={t} style={{padding:10,borderBottom:'1px solid #e2e8f0',whiteSpace:'nowrap'}}>{t}</th>)}</tr></thead><tbody>{(roleMode?roles:employees).map(item=><tr key={item.id}>{(roleMode?[item.name,money(item.hourly_rate),item.active?'Ativo':'Inativo']:[item.name,item.email,item.role_name||'Sem classificação',money(item.hourly_rate),item.is_admin?'Admin':'Funcionário',item.active?'Ativo':'Inativo']).map((value,i)=><td key={i} style={{padding:10,borderBottom:'1px solid #f1f5f9',whiteSpace:'nowrap'}}>{value}</td>)}<td style={{padding:10,borderBottom:'1px solid #f1f5f9'}}><button type="button" onClick={()=>startEdit(item)} style={{...btn,padding:'7px 11px'}}>Editar</button></td></tr>)}</tbody></table>}
-   {!loading&&!(roleMode?roles:employees).length&&<p>Nenhum registro encontrado.</p>}
-  </section>
-  {!roleMode&&<p style={{fontSize:13,color:'#64748b'}}>Contas novas são criadas no Supabase Auth. A confirmação do email pode ser necessária antes do primeiro acesso. Senhas existentes não são exibidas nem armazenadas nesta interface.</p>}
- </div>
+
+import { useEffect, useState } from 'react';
+import { request } from '../../lib/browser-api';
+import { useLanguage } from '../language';
+
+const empty = {
+  name: '', email: '', password: '', role_id: '', is_admin: false,
+  hourly_rate_override: '', hourly_rate: '25', daily_rate: '0', pay_type: 'hourly', active: true,
+};
+
+export default function AdminManager({ kind, actor, onHistory }) {
+  const { t, money, method, message } = useLanguage();
+  const [directory, setDirectory] = useState({ employees: [], roles: [], rates: {} });
+  const [form, setForm] = useState(empty);
+  const [blocked, setBlocked] = useState(false);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const isRole = kind === 'roles';
+  const { employees, roles, rates } = directory;
+
+  useEffect(() => {
+    let current = true;
+    request('/api/admin').then(data => {
+      if (current) setDirectory(data);
+    }).catch(error => {
+      if (current) setError(error.message);
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, []);
+
+  function field(e) {
+    const { name, type, value, checked } = e.target;
+    setForm(old => ({ ...old, [name]: type === 'checkbox' ? checked : value }));
+  }
+
+  async function change(action, payload, reset = false) {
+    setBusy(true);
+    setError('');
+    setSaved(false);
+    try {
+      await request('/api/admin', { action, payload });
+      if (reset) setForm(empty);
+      setSaved(true);
+      setDirectory(await request('/api/admin'));
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    if (form.id === actor.id && !form.is_admin) return;
+    if (!isRole && (directory.employees.find(e => e.id === form.id)?.is_admin ?? false) !== form.is_admin &&
+        !window.confirm(t('Change this employee’s administrator access?', 'Alterar o acesso administrativo deste funcionário?'))) return;
+    const action = (isRole ? 'role_' : 'employee_') + (form.id ? 'update' : 'create');
+    change(action, { ...form, hourly_rate_override: form.hourly_rate_override === '' ? null : form.hourly_rate_override }, true);
+  }
+
+  const visible = (isRole ? roles : employees.filter(employee => employee.active !== blocked))
+    .filter(item => (item.name + ' ' + (item.email || '')).toLowerCase().includes(search.trim().toLowerCase()));
+
+  return <div className="stack">
+    <form className="card stack" onSubmit={submit}>
+      <h2>{isRole ? (form.id ? t('Edit classification', 'Editar classificação') : t('Add classification', 'Adicionar classificação')) :
+        (form.id ? t('Edit employee', 'Editar funcionário') : t('Add employee', 'Adicionar funcionário'))}</h2>
+      <fieldset className="fields" disabled={busy || loading} style={{ padding: 0, border: 0, margin: 0, minWidth: 0 }}>
+        <label>{t('Name', 'Nome')}<input name="name" value={form.name} onChange={field} required minLength={2} maxLength={120} disabled={isRole && !!form.id} /></label>
+        {isRole ? <>
+          <label>{t('Hourly rate (CAD)', 'Valor por hora (CAD)')}<input name="hourly_rate" type="number" step=".01" min="0" max="10000" required value={form.hourly_rate} onChange={field} /></label>
+          {form.id && <label><input name="active" type="checkbox" checked={form.active} onChange={field} /> {t('Active classification', 'Classificação ativa')}</label>}
+        </> : <>
+          <label>{t('Login email', 'E-mail de acesso')}<input name="email" type="email" value={form.email} onChange={field} required readOnly={!!form.id} /></label>
+          {!form.id && <label>{t('Initial password', 'Senha inicial')}<input name="password" type="password" autoComplete="new-password" minLength={8} value={form.password} onChange={field} required /></label>}
+          <label>{t('Classification', 'Classificação')}<select name="role_id" value={form.role_id} onChange={field} required>
+            <option value="">{t('Choose a classification', 'Selecione uma classificação')}</option>
+            {roles.filter(role => role.active || String(role.id) === String(form.role_id)).map(role => <option key={role.id} value={role.id}>{role.name} · {money(role.hourly_rate)}/h</option>)}
+          </select></label>
+          <label>{t('Hourly rate override (CAD)', 'Valor por hora personalizado (CAD)')}
+            <input name="hourly_rate_override" type="number" min="0" max="10000" step=".01" value={form.hourly_rate_override} onChange={field} placeholder={t('Use classification rate', 'Usar valor da classificação')} />
+          </label>
+          <label>{t('Daily rate (CAD)', 'Valor da diária (CAD)')}<input name="daily_rate" type="number" min="0" max="100000" step=".01" value={form.daily_rate} onChange={field} required /></label>
+          <label>{t('Default payment type', 'Tipo de pagamento padrão')}<select name="pay_type" value={form.pay_type} onChange={field}>{['hourly', 'daily'].map(key => <option key={key} value={key}>{method(key)}</option>)}</select></label>
+          <label><input name="is_admin" type="checkbox" checked={form.is_admin} onChange={field} disabled={form.id === actor.id} /> {t('Administrator', 'Administrador')}</label>
+        </>}
+      </fieldset>
+      <div className="row">
+        <button className="button" disabled={busy || loading}>{form.id ? t('Save changes', 'Salvar alterações') : t('Add', 'Adicionar')}</button>
+        {form.id && <button type="button" className="button secondary" onClick={() => setForm(empty)}>{t('Cancel', 'Cancelar')}</button>}
+      </div>
+      {error && <p className="error" role="alert">{message(error)}</p>}
+      {saved && <p role="status">{t('Saved.', 'Salvo.')}</p>}
+    </form>
+    <section className="card stack">
+      {!isRole && <div className="row">
+        <button className={blocked ? 'button secondary' : 'button'} aria-pressed={!blocked} onClick={() => setBlocked(false)}>{t('Active Employees', 'Funcionários ativos')} ({employees.filter(e => e.active).length})</button>
+        <button className={blocked ? 'button' : 'button secondary'} aria-pressed={blocked} onClick={() => setBlocked(true)}>{t('Blocked Employees', 'Funcionários bloqueados')} ({employees.filter(e => !e.active).length})</button>
+      </div>}
+      <label>{t('Search by name', 'Buscar por nome')}<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      {loading ? <p role="status">{t('Loading…', 'Carregando…')}</p> : !visible.length ? <p>{t('No records found.', 'Nenhum registro encontrado.')}</p> :
+        <div className="table-scroll"><table>
+          <thead><tr>{[
+            t('Name', 'Nome'), ...(!isRole ? [t('Email', 'E-mail'), t('Classification', 'Classificação')] : []),
+            t('Hourly rate', 'Valor por hora'), ...(!isRole ? [t('Daily rate', 'Valor da diária')] : []),
+            t('Status', 'Status'), t('Actions', 'Ações'),
+          ].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{visible.map(item => <tr key={item.id}>
+            <th scope="row">{item.name}</th>
+            {!isRole && <><td>{item.email}</td><td>{item.role_name || '—'}</td></>}
+            <td>{money(rates[item.id] ?? item.hourly_rate ?? 0)}</td>
+            {!isRole && <td>{money(item.daily_rate ?? 0)}</td>}
+            <td><span className={'badge' + (item.active ? '' : ' off')}>{item.active ? t('Active', 'Ativo') : isRole ? t('Inactive', 'Inativa') : t('Blocked', 'Bloqueado')}</span></td>
+            <td><div className="row">
+              <button className="button secondary" disabled={busy} onClick={() => setForm({
+                ...empty, ...item, hourly_rate_override: rates[item.id] ?? '', daily_rate: item.daily_rate ?? 0, pay_type: item.pay_type || 'hourly',
+              })}>{t('Edit', 'Editar')}</button>
+              {!isRole && <>
+                <button className="button secondary" onClick={() => onHistory(item.id)}>{t('History', 'Histórico')}</button>
+                <button className="button secondary" disabled={busy || item.id === actor.id} onClick={() => {
+                  const prompt = item.active ? t('Block this employee?', 'Bloquear este funcionário?') : t('Reactivate this employee?', 'Reativar este funcionário?');
+                  if (window.confirm(prompt)) change('status', { id: item.id, active: !item.active });
+                }}>{item.active ? t('Block', 'Bloquear') : t('Reactivate', 'Reativar')}</button>
+              </>}
+            </div></td>
+          </tr>)}</tbody>
+        </table></div>}
+    </section>
+  </div>;
 }

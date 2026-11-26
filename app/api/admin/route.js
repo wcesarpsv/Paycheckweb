@@ -1,38 +1,88 @@
 import { NextResponse } from 'next/server';
-import { getCurrentEmployee } from '../../../lib/auth';
+import { problem, requireAdmin } from '../../../lib/admin-response';
 import { getServerDatabase } from '../../../lib/supabase';
-export const dynamic='force-dynamic';
-async function authorize(request) {
- const user=await getCurrentEmployee(request);
- if(!user) return {error:NextResponse.json({error:'Não autorizado'},{status:401})};
- if(!user.is_admin) return {error:NextResponse.json({error:'Acesso exclusivo de administrador'},{status:403})};
- return {user};
+import { decimal, validId } from '../../../lib/payroll.mjs';
+
+export const dynamic = 'force-dynamic';
+
+async function manage(db, actor, action, payload) {
+  const { data, error } = await db.rpc('paycheckrb_manage_employee', {
+    p_actor: actor.id, p_action: action, p_payload: payload,
+  });
+  if (error) throw error;
+  return data;
 }
-function failure(error,status=400){console.error('Admin management:',error.message);return NextResponse.json({error:error.message||'Operação não concluída'},{status});}
-export async function GET(request){
- try{const a=await authorize(request);if(a.error)return a.error;
- const {data,error}=await getServerDatabase().rpc('paycheckrb_admin_data',{p_action:'list',p_payload:{}});
- if(error)throw error;return NextResponse.json(data,{headers:{'Cache-Control':'no-store'}});
- }catch(e){return failure(e,503)}
+
+export async function GET(request) {
+  try {
+    const { actor, response } = await requireAdmin(request);
+    if (response) return response;
+    const data = await manage(getServerDatabase(), actor, 'list', {});
+    return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    if (error.message === 'forbidden') return problem('forbidden', 403);
+    console.error('Employee directory failed', error.code || error.name);
+    return problem('operation', 503);
+  }
 }
-export async function POST(request){
- try{
- const a=await authorize(request);if(a.error)return a.error;
- const body=await request.json();const {action,payload={}}=body||{};
- const actions=['role_create','role_update','employee_create','employee_update'];
- if(!actions.includes(action))return NextResponse.json({error:'Ação inválida'},{status:400});
- const db=getServerDatabase();
- if(action==='employee_create'){
-  const name=String(payload.name||'').trim(),email=String(payload.email||'').trim().toLowerCase(),password=String(payload.password||'');
-  if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!Number.isInteger(Number(payload.role_id)))return NextResponse.json({error:'Preencha nome, email válido, classificação e senha de pelo menos 8 caracteres.'},{status:400});
-  const {data:created,error:authError}=await db.auth.admin.createUser({email,password,email_confirm:false,user_metadata:{name}});
-  if(authError)return failure(authError);
-  const {error:dbError}=await db.rpc('paycheckrb_admin_data',{p_action:'employee_create',p_payload:{id:created.user.id,name,email,role_id:payload.role_id,is_admin:!!payload.is_admin}});
-  if(dbError){await db.auth.admin.deleteUser(created.user.id);throw dbError;}
-  return NextResponse.json({ok:true});
- }
- if(action==='employee_update'&&payload.id===a.user.id&&(!payload.active||!payload.is_admin))return NextResponse.json({error:'Você não pode desativar sua própria conta administrativa.'},{status:400});
- const {data,error}=await db.rpc('paycheckrb_admin_data',{p_action:action,p_payload:payload});
- if(error)throw error;return NextResponse.json(data);
- }catch(e){return failure(e)}
+
+export async function POST(request) {
+  try {
+    const { actor, response } = await requireAdmin(request);
+    if (response) return response;
+    const { action, payload } = await request.json().catch(() => null) || {};
+    if (!payload || typeof payload !== 'object') return problem('invalidEmployee');
+    const db = getServerDatabase();
+    if (['role_create', 'role_update'].includes(action)) {
+      const { data, error } = await db.rpc('paycheckrb_admin_data', { p_action: action, p_payload: payload });
+      if (error) return problem('invalidRole');
+      return NextResponse.json(data);
+    }
+    if (action === 'status') {
+      if (!validId(payload.id) || typeof payload.active !== 'boolean') return problem('invalidEmployee');
+      return NextResponse.json(await manage(db, actor, action, payload));
+    }
+    if (!['employee_create', 'employee_update'].includes(action)) return problem('invalidEmployee');
+
+    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+    const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    const { password, role_id, is_admin, pay_type, daily_rate, hourly_rate_override } = payload;
+    if (name.length < 2 || name.length > 120 || !/^[1-9]\d{0,18}$/.test(String(role_id)) ||
+        typeof is_admin !== 'boolean' || !['hourly', 'daily'].includes(pay_type) ||
+        !decimal(daily_rate, 100000) || (hourly_rate_override != null && !decimal(hourly_rate_override, 10000))) {
+      return problem('invalidEmployee');
+    }
+    const employee = { name, role_id, is_admin, pay_type, daily_rate, hourly_rate_override };
+
+    if (action === 'employee_update') {
+      if (!validId(payload.id)) return problem('invalidEmployee');
+      return NextResponse.json(await manage(db, actor, action, { ...employee, id: payload.id }));
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email) || typeof password !== 'string' || password.length < 8) {
+      return problem('invalidEmployee');
+    }
+    const { data: directory } = await db.rpc('paycheckrb_admin_data', { p_action: 'list', p_payload: {} });
+    if (!directory?.roles.some(role => role.active && String(role.id) === String(role_id))) {
+      return problem('invalidRole');
+    }
+    const { data: created, error: authError } = await db.auth.admin.createUser({
+      email, password, email_confirm: false, user_metadata: { name },
+    });
+    if (authError) return problem('accountCreateFailed');
+    try {
+      return NextResponse.json(await manage(db, actor, action, { ...employee, id: created.user.id, email }));
+    } catch (error) {
+      // Clean up only a newly provisioned account after a confirmed database rejection.
+      if (['P0001', '23503', '23505', '23514'].includes(error.code)) {
+        const { error: cleanupError } = await db.auth.admin.deleteUser(created.user.id);
+        if (cleanupError) console.error('New employee account cleanup failed', cleanupError.code);
+      }
+      throw error;
+    }
+  } catch (error) {
+    if (error.message === 'forbidden') return problem('forbidden', 403);
+    if (error.code === 'P0001') return problem('invalidEmployee');
+    console.error('Employee management failed', error.code || error.name);
+    return problem('operation', 503);
+  }
 }

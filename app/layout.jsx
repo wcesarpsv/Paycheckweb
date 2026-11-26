@@ -1,2 +1,8 @@
-export const metadata = { title: 'PaycheckRB', description: 'Controle de funcionários e pagamentos' };
-export default function RootLayout({ children }) { return <html lang="pt-BR"><body style={{margin:0,fontFamily:'Arial,sans-serif',background:'#f6f7fb',color:'#172033'}}>{children}</body></html>; }
+import { LanguageProvider } from './language';
+import './styles.css';
+
+export const metadata = { title: 'PaycheckRB', description: 'Payroll and workforce management' };
+
+export default function RootLayout({ children }) {
+  return <html lang="en"><body><LanguageProvider>{children}</LanguageProvider></body></html>;
+}

@@ -14,6 +14,8 @@ const rpcSignatures = new Map([
   ['paycheckrb_manage_employee', ['p_actor', 'p_action', 'p_payload']],
   ['paycheckrb_payroll_history', ['p_actor', 'p_start', 'p_end']],
   ['paycheckrb_payroll_record', ['p_actor', 'p_payload']],
+  ['paycheckrb_drywall_catalog', ['p_actor', 'p_board']],
+  ['paycheckrb_drywall_receivable', ['p_actor', 'p_site', 'p_lines']],
   ['paycheckrb_workflow', ['p_actor', 'p_action', 'p_payload']],
 ]);
 

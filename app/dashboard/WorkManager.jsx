@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { request, workflow } from '../../lib/browser-api';
 import { group } from '../../lib/payroll.mjs';
 import { useLanguage } from '../language';
+import Drywall from './Drywall';
 
 const emptySite = { name: '', address: '', latitude: '', longitude: '', radius_m: 100, active: true };
 
@@ -12,6 +13,7 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
   const [data, setData] = useState(null);
   const [search, setSearch] = useState('');
   const [siteView, setSiteView] = useState('all');
+  const [drywallSite, setDrywallSite] = useState(null);
   const [notice, setNotice] = useState(null);
   const [form, setForm] = useState(emptySite);
   const [busy, setBusy] = useState(false);
@@ -96,6 +98,7 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
     {notice?.key && <p className="card" role="status">{notices[notice.key]}{notice.value != null && ' · ' + number(notice.value) + (notice.key === 'arrived' ? ' m' : '')}</p>}
     {!data && !notice?.error && <p role="status">{t('Loading…', 'Carregando…')}</p>}
     {kind === 'sites' && data && <>
+      {drywallSite && <Drywall key={drywallSite.id} site={drywallSite} onClose={() => setDrywallSite(null)} />}
       <form className="card stack" onSubmit={saveSite}>
         <h2>{form.id ? t('Edit job site', 'Editar obra') : t('Add job site', 'Adicionar obra')}</h2>
         <div className="fields">
@@ -134,6 +137,7 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
             <p>{t('Crew with recorded work', 'Equipe com trabalho registrado')} · {employees.join(', ') || '—'}</p>
             <div className="row">
               <button className="button secondary" disabled={busy} onClick={() => setForm(site)}>{t('Edit', 'Editar')}</button>
+              <button className="button secondary" onClick={() => setDrywallSite(site)}>Drywall</button>
               <button className="button secondary" onClick={() => onHistory(String(site.id))}>{t('History', 'Histórico')}</button>
               <button className="button secondary" disabled={busy} onClick={() => {
                 const prompt = site.active ? t('Archive this job site?', 'Arquivar esta obra?') : t('Reactivate this job site?', 'Reativar esta obra?');

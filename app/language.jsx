@@ -35,6 +35,7 @@ export function useLanguage() {
     unauthorized: t('Your account does not have active access.', 'Sua conta não tem acesso ativo.'),
     forbidden: t('Administrator access required.', 'Acesso exclusivo de administrador.'),
     invalidDates: t('Enter a valid date range.', 'Informe um intervalo de datas válido.'),
+    invalid_drywall: t('Check the drywall dimensions, quantities and rates.', 'Confira as dimensões, as quantidades e as tarifas do drywall.'),
     invalidEntry: t('Check the date, quantity and rate.', 'Confira a data, a quantidade e a tarifa.'),
     invalidEmployee: t('Check the employee details and permissions.', 'Confira os dados e as permissões do funcionário.'),
     invalidRole: t('Check the classification details.', 'Confira os dados da classificação.'),

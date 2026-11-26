@@ -23,5 +23,6 @@ export async function database() {
       ('${worker}', 1, '2026-10-03', 'daily', 4, 27, 180, 0, 'CLOSED');
   `);
   await db.exec(await readFile(migration, 'utf8'));
+  await db.exec(await readFile(new URL('../../supabase/migrations/20261126123414_drywall_receivables.sql', import.meta.url), 'utf8'));
   return db;
 }

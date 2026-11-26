@@ -156,3 +156,30 @@ test('redesigned dashboard supports period presets, theme and report export', as
   await page.getByRole('button', { name: 'Export CSV' }).click();
   expect((await download).suggestedFilename()).toBe('paycheckrb-payroll.csv');
 });
+
+test('administrator saves and reopens a drywall receivable', async ({ page }, testInfo) => {
+  await signIn(page);
+  await navigate(page, 'Job Sites');
+  const site = testInfo.project.name === 'mobile' ? 'Lakeshore' : 'Downtown';
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: site, exact: true }) })
+    .getByRole('button', { name: 'Drywall' }).click();
+  const panel = page.getByRole('heading', { name: 'Drywall · ' + site }).locator('../../..');
+  await expect(panel).toBeVisible();
+  await page.getByLabel('Length (ft)').fill('10');
+  await page.getByLabel('Thickness (in)').fill('5/8');
+  await page.getByLabel('Rate (CAD/ft²)').fill('0.75');
+  await page.getByRole('button', { name: 'Save board type' }).click();
+  await expect(page.getByText('Board type saved.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Board type' }).selectOption({ label: '4 × 10 ft · 5/8″ · 0.75 CAD/ft²' });
+  await page.getByRole('button', { name: 'Add board line' }).click();
+  await page.getByLabel('Quantity').fill('200');
+  await expect(page.getByText(/Total area/)).toContainText('8,000');
+  await expect(page.getByText(/Total receivable from contractor/)).toContainText('6,000.00');
+  await page.getByRole('button', { name: 'Save drywall worksheet' }).click();
+  await expect(page.getByText('Drywall worksheet saved.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: site, exact: true }) })
+    .getByRole('button', { name: 'Drywall' }).click();
+  await expect(page.getByLabel('Quantity')).toHaveValue('200');
+  await panel.screenshot({ path: testInfo.outputPath('drywall.png'), animations: 'disabled' });
+});

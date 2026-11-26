@@ -11,6 +11,7 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
   const { t, money, number, date, locale, message } = useLanguage();
   const [data, setData] = useState(null);
   const [search, setSearch] = useState('');
+  const [siteView, setSiteView] = useState('all');
   const [notice, setNotice] = useState(null);
   const [form, setForm] = useState(emptySite);
   const [busy, setBusy] = useState(false);
@@ -85,6 +86,10 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
   const open = entries.find(entry => entry.status === 'OPEN' && entry.employee_id === actorId);
   const siteTotals = new Map(group(data?.payroll || [], e => e.site_id, e => e.site_id).map(site => [site.id, site]));
   const people = new Map(data?.employees?.map(employee => [employee.id, employee.name]));
+  const visibleSites = data?.sites?.filter(site =>
+    (siteView === 'all' || site.active === (siteView === 'active')) &&
+    [site.name, site.address].some(value => value.toLowerCase().includes(searchTerm))
+  ) || [];
 
   return <div className="stack">
     {notice?.error && <p className="error card" role="alert">{message(notice.error)}</p>}
@@ -106,15 +111,27 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
         </div>
       </form>
       <div className="card stack">
+        <div className="card-heading">
+          <label>{t('Project status', 'Status das obras')}<select value={siteView} onChange={event => setSiteView(event.target.value)}>
+            <option value="all">{t('All job sites', 'Todas as obras')}</option>
+            <option value="active">{t('Active', 'Ativas')}</option>
+            <option value="completed">{t('Completed / Archived', 'Concluídas / Arquivadas')}</option>
+          </select></label>
+        </div>
         <label>{t('Search job sites', 'Buscar obras')}<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
-        {data.sites.filter(site => [site.name, site.address].some(value => value.toLowerCase().includes(searchTerm))).map(site => {
+        {!visibleSites.length && <p className="muted">{t('No job sites match these filters.', 'Nenhuma obra corresponde aos filtros.')}</p>}
+        <div className="site-grid">{visibleSites.map(site => {
           const totals = siteTotals.get(String(site.id));
           const employees = Array.from(new Set(totals?.entries.map(entry => entry.employee_id)), id => people.get(id) || id);
           return <article className="card stack" key={site.id}>
             <div className="row"><h3>{site.name}</h3><span className={'badge' + (site.active ? '' : ' off')}>{site.active ? t('Active', 'Ativa') : t('Archived', 'Arquivada')}</span></div>
-            <p>{site.address}</p>
-            <p>{t('Total labor cost', 'Custo total de mão de obra')} · <strong>{money((totals?.cents || 0) / 100)}</strong></p>
-            <p>{t('Employees with payroll', 'Funcionários com lançamentos')} · {employees.join(', ') || '—'}</p>
+            <p className="muted">{site.address}</p>
+            <div className="site-totals">
+              <div><span className="muted">{t('Total labor cost', 'Custo total de mão de obra')}</span><strong>{money((totals?.cents || 0) / 100)}</strong></div>
+              <div><span className="muted">{t('Hours', 'Horas')}</span><strong>{number(totals?.hours || 0)}</strong></div>
+              <div><span className="muted">{t('Daily payments', 'Diárias')}</span><strong>{number(totals?.daily || 0)}</strong></div>
+            </div>
+            <p>{t('Crew with recorded work', 'Equipe com trabalho registrado')} · {employees.join(', ') || '—'}</p>
             <div className="row">
               <button className="button secondary" disabled={busy} onClick={() => setForm(site)}>{t('Edit', 'Editar')}</button>
               <button className="button secondary" onClick={() => onHistory(String(site.id))}>{t('History', 'Histórico')}</button>
@@ -127,7 +144,7 @@ export default function WorkManager({ kind, admin, actorId, onHistory }) {
               }}>{site.active ? t('Archive', 'Arquivar') : t('Reactivate', 'Reativar')}</button>
             </div>
           </article>;
-        })}
+        })}</div>
       </div>
     </>}
     {kind === 'time' && data && <>

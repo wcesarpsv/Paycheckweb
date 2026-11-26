@@ -3,12 +3,14 @@
 import Link from 'next/link';
 import { LanguageSwitch, useLanguage } from './language';
 
+import ThemeSwitch from './theme';
+
 export default function Home() {
   const { t } = useLanguage();
   return <main>
     <header className="app-header">
       <Link href="/" className="brand">Paycheck<span>RB</span></Link>
-      <LanguageSwitch />
+      <div className="row header-actions"><LanguageSwitch /><ThemeSwitch /></div>
     </header>
     <section className="card stack" style={{ maxWidth: 900, margin: 'clamp(1rem, 8vh, 5rem) auto' }}>
       <h1>{t('Payroll and workforce management', 'Gestão de equipe e folha de pagamento')}</h1>

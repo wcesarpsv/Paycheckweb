@@ -23,3 +23,11 @@ Playwright starts a locally built Next.js server and a test double for Supabase 
 `supabase/migrations/20261126003022_payroll_management.sql` extends the existing private `paycheckrb` schema and relies on its existing RPCs. Apply it to a Supabase staging copy of that schema before running the new application against staging. The migration keeps existing employee IDs, locations, time entries and captured rates. It adds optional employee hourly overrides, a manual payroll ledger and service-only RPCs. Blocking an employee or archiving a site affects new work. Historical records remain available.
 
 Manual entries use the selected quantity and captured rate. Closed GPS records retain the historical hourly or daily calculation. When a GPS daily amount spans sites, each site's share is proportional to its recorded hours and the shares sum to the rounded daily amount. The payroll history shows the source of each transaction. Treat a manual entry and an existing clock entry for the same work as separate costs, so record manual payroll only for work that should be added to the ledger.
+
+## Redesigned workspace
+
+Dashboard presets use rolling ranges of 7, 14, 30 and 365 days in the America/Toronto time zone. Use custom dates for a pay cycle with a specific start and end. Workforce and site status cards show current status.
+
+The employee and site reports can open a profile from the management list. Site crew is derived from recorded work and does not represent a scheduling roster. The Completed / Archived filter displays inactive sites through the existing archive and reactivate workflow.
+
+Reports export the displayed rows as UTF-8 CSV for Excel and provide a print layout that browsers can save as a PDF. The application does not require an Excel or PDF library.

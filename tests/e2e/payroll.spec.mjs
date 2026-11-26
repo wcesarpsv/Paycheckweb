@@ -39,7 +39,7 @@ test('administrator manages a complete payroll cycle', async ({ page }, testInfo
   await page.getByRole('button', { name: 'Save job site' }).click();
   await expect(page.getByRole('heading', { name: site })).toBeVisible();
 
-  await navigate(page, 'Payroll Entries');
+  await navigate(page, 'Payroll');
   await page.getByRole('combobox', { name: 'Employee', exact: true }).selectOption({ label: worker });
   await page.getByRole('combobox', { name: 'Job site', exact: true }).selectOption({ label: site });
   await page.getByLabel('Work date').fill(mobile ? '2026-11-11' : '2026-11-03');
@@ -64,7 +64,7 @@ test('administrator manages a complete payroll cycle', async ({ page }, testInfo
   page.once('dialog', dialog => dialog.accept());
   await row.getByRole('button', { name: 'Block', exact: true }).click();
   await expect(row).toHaveCount(0);
-  await navigate(page, 'Payroll Entries');
+  await navigate(page, 'Payroll');
   await expect(page.getByRole('combobox', { name: 'Employee', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Employee', exact: true }).locator('option', { hasText: worker })).toHaveCount(0);
 
@@ -92,7 +92,7 @@ test('administrator manages a complete payroll cycle', async ({ page }, testInfo
   await expect(siteCard).toContainText('Archived');
   await siteCard.getByRole('button', { name: 'History' }).click();
   await expect(page.locator('summary', { hasText: site })).toContainText('580.00');
-  await navigate(page, 'Payroll Entries');
+  await navigate(page, 'Payroll');
   await expect(page.getByRole('combobox', { name: 'Job site', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Job site', exact: true }).locator('option', { hasText: site })).toHaveCount(0);
 
@@ -107,7 +107,7 @@ test('administrator manages a complete payroll cycle', async ({ page }, testInfo
 
   await navigate(page, 'Dashboard');
   await page.getByRole('combobox', { name: 'Chart grouping', exact: true }).selectOption('monthly');
-  await page.getByRole('heading', { name: 'Payroll over time' }).locator('..').getByRole('button').last().click();
+  await page.getByRole('heading', { name: 'Payroll Overview' }).locator('../..').getByRole('button').last().click();
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('pt');
   await expect(page.getByRole('heading', { name: 'Painel', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Folha ao longo do tempo' })).toBeVisible();
@@ -126,4 +126,33 @@ test('employee can access the time clock and cannot access administration APIs',
     return (await fetch('/api/payroll', { headers: { Authorization: 'Bearer ' + token } })).status;
   });
   expect(status).toBe(403);
+});
+
+test('redesigned dashboard supports period presets, theme and report export', async ({ page }, testInfo) => {
+  await signIn(page);
+  await expect(page.getByText('Total Payroll', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Payroll Overview' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('paycheckrb-light.png'), fullPage: true, animations: 'disabled' });
+  const collapse = page.getByRole('button', { name: 'Collapse sidebar' });
+  if (await collapse.isVisible()) {
+    await collapse.click();
+    await expect(collapse).toHaveAttribute('aria-pressed', 'true');
+    await collapse.click();
+  }
+  const preset = page.getByRole('combobox', { name: 'Payroll period' });
+  await preset.selectOption('biweekly');
+  await expect(page.getByLabel('From', { exact: true })).not.toHaveValue('');
+  await page.getByRole('button', { name: 'Clear dates' }).click();
+  await expect(preset).toHaveValue('all');
+  await page.getByRole('button', { name: 'Dark mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Payroll Overview' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.screenshot({ path: testInfo.outputPath('paycheckrb-dark.png'), fullPage: true, animations: 'disabled' });
+  await navigate(page, 'Reports');
+  await expect(page.getByRole('heading', { name: 'Payroll by Date Range' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  expect((await download).suggestedFilename()).toBe('paycheckrb-payroll.csv');
 });

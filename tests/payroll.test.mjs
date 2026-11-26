@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { amount, group, payrollEntry, periodStart, summarize } from '../lib/payroll.mjs';
+import { amount, datePreset, group, payrollCsv, payrollEntry, periodStart, summarize } from '../lib/payroll.mjs';
 import { database, admin, worker } from './fixtures/database.mjs';
 
 const entry = {
@@ -63,4 +63,11 @@ test('migration preserves payroll, validates permissions and protects rate snaps
   const clock = await rpc('workflow', '$1, $2, $3', [worker, 'arrive', JSON.stringify({ latitude: 43.67, longitude: -79.39, accuracy: 9 })]);
   assert.equal((await db.query('select hourly_rate from paycheckrb.time_entries where id = $1', [clock.id])).rows[0].hourly_rate, '42');
   await rpc('workflow', '$1, $2, $3', [worker, 'checkout', '{}']);
+});
+
+test('payroll presets use Toronto dates and CSV protects spreadsheet cells', () => {
+  const now = new Date('2026-11-26T02:00:00Z');
+  assert.deepEqual(datePreset('biweekly', now), { start: '2026-11-12', end: '2026-11-25', preset: 'biweekly' });
+  assert.deepEqual(datePreset('all', now), { start: '', end: '', preset: 'all' });
+  assert.equal(payrollCsv(['Name', 'Total'], [['=1+2', 4.5]]), "\uFEFF\"Name\",\"Total\"\r\n\"'=1+2\",\"4.5\"");
 });

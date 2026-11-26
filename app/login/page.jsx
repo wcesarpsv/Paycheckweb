@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { browserAuth, request } from '../../lib/browser-api';
 import { LanguageSwitch, useLanguage } from '../language';
 
+import ThemeSwitch from '../theme';
+
 export default function Login() {
   const { t, message } = useLanguage();
   const [error, setError] = useState('');
@@ -36,7 +38,7 @@ export default function Login() {
   }
 
   return <main>
-    <header className="app-header"><a href="/" className="brand">Paycheck<span>RB</span></a><LanguageSwitch /></header>
+    <header className="app-header"><a href="/" className="brand">Paycheck<span>RB</span></a><div className="row header-actions"><LanguageSwitch /><ThemeSwitch /></div></header>
     <section className="card stack" style={{ maxWidth: 440, margin: 'clamp(1rem, 8vh, 5rem) auto' }}>
       <h1>{t('Sign in', 'Entrar')}</h1>
       <form onSubmit={submit} className="stack">

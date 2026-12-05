@@ -171,12 +171,19 @@ test('administrator saves and reopens a drywall receivable', async ({ page }, te
   await page.getByLabel('Rate (CAD/ft²)').fill('0.75');
   await page.getByRole('button', { name: 'Save board type' }).click();
   await expect(page.getByText('Board type saved.')).toBeVisible();
+  for (const name of ['Loja', 'Sala']) {
+    await page.getByRole('button', { name: '+ Location', exact: true }).click();
+    await page.getByLabel('Location name').fill(name);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  }
   const quantity = page.getByRole('spinbutton', { name: /10′ · Quantity/ });
   await quantity.fill('200');
   await page.getByRole('button', { name: '2nd floor' }).click();
   await expect(quantity).toHaveValue('');
   await quantity.fill('3');
   await page.getByRole('button', { name: 'Main floor' }).click();
+  await expect(quantity).toHaveValue('');
+  await page.getByRole('combobox', { name: 'Location', exact: true }).selectOption('Sala');
   await expect(quantity).toHaveValue('200');
   await expect(page.getByText(/Total boards/)).toContainText('203');
   await expect(page.getByText(/Total area/)).toContainText('8,120');
@@ -186,6 +193,10 @@ test('administrator saves and reopens a drywall receivable', async ({ page }, te
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: site, exact: true }) })
     .getByRole('button', { name: 'Drywall' }).click();
+  const location = page.getByRole('combobox', { name: 'Location', exact: true });
+  await location.selectOption('Loja');
+  await expect(quantity).toHaveValue('');
+  await location.selectOption('Sala');
   await expect(quantity).toHaveValue('200');
   await page.getByRole('button', { name: '2nd floor' }).click();
   await expect(quantity).toHaveValue('3');

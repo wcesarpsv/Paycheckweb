@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../../lib/browser-api';
-import { drywallFloors, drywallLine, drywallTypes } from '../../lib/drywall.mjs';
+import { drywallFloors, drywallLine, drywallLocation, drywallTypes } from '../../lib/drywall.mjs';
 import { useLanguage } from '../language';
 
 const blankBoard = { width: '4', length: '', thickness: '', rate: '', board_type: 'standard' };
@@ -15,6 +15,9 @@ export default function Drywall({ site, onClose }) {
   const [lines, setLines] = useState([]);
   const [board, setBoard] = useState(blankBoard);
   const [floor, setFloor] = useState('main');
+  const [location, setLocation] = useState('');
+  const [locations, setLocations] = useState([]);
+  const [newLocation, setNewLocation] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,6 +31,7 @@ export default function Drywall({ site, onClose }) {
     Promise.all([request(path), request(catalog)]).then(([{ worksheet }, { boards }]) => {
       if (!live) return;
       setBoards(boards);
+      setLocations(worksheet?.locations || []);
       setLines((worksheet?.lines || []).map(line => ({ ...line, key: crypto.randomUUID() })));
     }).catch(error => {
       if (live) setError(error.message);
@@ -40,10 +44,14 @@ export default function Drywall({ site, onClose }) {
     main: t('Main floor', 'Térreo'), second: t('2nd floor', '2º andar'),
     third: t('3rd floor', '3º andar'), basement: t('Basement', 'Subsolo'),
   };
-  const existing = lines.filter(line => (line.floor ?? 'main') === floor);
+  const floorLocations = [...new Set([
+    ...locations.filter(item => item.floor === floor).map(item => item.name),
+    ...lines.filter(line => (line.floor ?? 'main') === floor && line.location).map(line => line.location),
+  ])];
+  const existing = lines.filter(line => (line.floor ?? 'main') === floor && (line.location ?? '') === location);
   const cells = [...existing, ...(boards || []).filter(board =>
     !existing.some(line => boardKey(line) === boardKey(board))
-  ).map(board => ({ ...board, floor, quantity: '', key: boardKey(board) }))];
+  ).map(board => ({ ...board, floor, location, quantity: '', key: boardKey(board) }))];
   const groups = new Map();
   for (const cell of cells.sort((a, b) => Number(a.length) - Number(b.length))) {
     const key = groupKey(cell);
@@ -66,7 +74,7 @@ export default function Drywall({ site, onClose }) {
         setBoards(result.boards);
         setBoard(blankBoard);
       } else {
-        await request(path, { lines: amounts });
+        await request(path, { lines: amounts, locations });
       }
       setNotice(type);
     } catch (error) {
@@ -78,10 +86,20 @@ export default function Drywall({ site, onClose }) {
 
   function setQuantity(cell, quantity) {
     setLines(previous => {
-      const current = previous.find(line => line.key === cell.key && (line.floor ?? 'main') === floor);
+      const current = previous.find(line => line.key === cell.key && (line.floor ?? 'main') === floor && (line.location ?? '') === location);
       return current ? previous.map(line => line === current ? { ...line, quantity } : line) :
-        [...previous, { ...cell, floor, quantity }];
+        [...previous, { ...cell, floor, location, quantity }];
     });
+    setNotice('');
+  }
+
+  function addLocation() {
+    const name = drywallLocation(newLocation);
+    if (!name || locations.length >= 100) return;
+    const match = floorLocations.find(item => item.toLowerCase() === name.toLowerCase());
+    if (!match) setLocations(previous => [...previous, { floor, name }]);
+    setLocation(match || name);
+    setNewLocation(null);
     setNotice('');
   }
 
@@ -113,8 +131,33 @@ export default function Drywall({ site, onClose }) {
         <h3>{t('Boards counted at this job site', 'Placas contadas nesta obra')}</h3>
         <div className="row" role="group" aria-label={t('Floor', 'Andar')}>
           {drywallFloors.map(value => <button key={value} type="button" className={'button' + (floor === value ? '' : ' secondary')}
-            aria-pressed={floor === value} onClick={() => setFloor(value)}>{floorNames[value]}</button>)}
+            aria-pressed={floor === value} onClick={() => {
+              setFloor(value);
+              setLocation('');
+              setNewLocation(null);
+            }}>{floorNames[value]}</button>)}
         </div>
+        <div className="row">
+          {floorLocations.length > 0 && <label>{t('Location', 'Local')}
+            <select value={location} onChange={event => setLocation(event.target.value)} disabled={busy}>
+              <option value="">{t('General', 'Geral')}</option>
+              {floorLocations.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </label>}
+          {newLocation === null && <button type="button" className="button secondary" disabled={busy || locations.length >= 100}
+            onClick={() => setNewLocation('')}>+ {t('Location', 'Local')}</button>}
+        </div>
+        {newLocation !== null && <div className="row">
+          <label>{t('Location name', 'Nome do local')}<input value={newLocation} placeholder={t('Room or store', 'Sala ou loja')}
+            maxLength={60} disabled={busy} onChange={event => setNewLocation(event.target.value)} onKeyDown={event => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                addLocation();
+              }
+            }} /></label>
+          <button type="button" className="button secondary" disabled={busy || !newLocation.trim()} onClick={addLocation}>{t('Add', 'Adicionar')}</button>
+          <button type="button" className="button secondary" onClick={() => setNewLocation(null)}>{t('Cancel', 'Cancelar')}</button>
+        </div>}
         {!cells.length && <p className="muted">{t('Add a board to the catalog to start counting.', 'Cadastre uma placa no catálogo para começar a contagem.')}</p>}
         {[...groups].map(([key, group]) => {
           const first = group[0];
@@ -132,7 +175,7 @@ export default function Drywall({ site, onClose }) {
         <p>{t('Total boards', 'Total de placas')} <strong>{number(count)}</strong></p>
         <p>{t('Total area', 'Área total')} <strong>{number(area)} ft²</strong></p>
         <p>{t('Total receivable from contractor', 'Total a receber do contratante')} <strong>{money(total)}</strong></p>
-        <div><button className="button" disabled={busy || !lines.length || amounts.length > 100 || amounts.some(line => !line)}>{t('Save drywall worksheet', 'Salvar cálculo de drywall')}</button></div>
+        <div><button className="button" disabled={busy || (!lines.length && !locations.length) || amounts.length > 100 || amounts.some(line => !line)}>{t('Save drywall worksheet', 'Salvar cálculo de drywall')}</button></div>
       </form>
     </>}
   </section>;

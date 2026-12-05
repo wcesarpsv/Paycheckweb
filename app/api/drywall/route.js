@@ -12,7 +12,7 @@ async function handle(request, write) {
     let lines = null;
     if (write) {
       const body = await request.json().catch(() => null);
-      if (!Array.isArray(body?.lines) || body.lines.length < 1 || body.lines.length > 100) return problem('invalid_drywall');
+      if (!Array.isArray(body?.lines) || body.lines.length > 100) return problem('invalid_drywall');
       lines = body.lines.map(drywallLine);
       if (lines.some(line => !line)) return problem('invalid_drywall');
     }

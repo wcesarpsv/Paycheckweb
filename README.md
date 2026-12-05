@@ -34,6 +34,6 @@ Reports export the displayed rows as UTF-8 CSV for Excel and provide a print lay
 
 ## Drywall receivables
 
-Open Drywall on a job site to create reusable board types and record the quantity counted. Board dimensions are in feet, thickness is in inches, and each board type has its own CAD per square foot rate. Each line uses width × length × count and rounds its charge to cents. The total receivable sums those line charges. Catalog price changes apply to new lines and leave saved worksheets intact.
+Open Drywall on a job site to create reusable board types and enter quantities directly in the size fields, grouped by floor, board type, thickness and width. Board dimensions are in feet, thickness is in inches, and each board type has its own CAD per square foot rate. Each line uses width × length × count and rounds its charge to cents. The total receivable sums those line charges. Catalog price changes apply to new lines and leave saved worksheets intact.
 
 Apply the additive drywall migration to staging before testing the live catalog or worksheets there. Drywall worksheet requests use administrator-only RPCs. These worksheets represent the contractor's payment to the crew owner and are stored independently of employee payroll.

@@ -25,27 +25,30 @@ begin
 
   if p_lines is not null then
     if jsonb_typeof(p_lines) <> 'array' then raise exception 'invalid_drywall'; end if;
-    if jsonb_array_length(p_lines) not between 1 and 100 then raise exception 'invalid_drywall'; end if;
+    if jsonb_array_length(p_lines) > 100 then raise exception 'invalid_drywall'; end if;
     if exists (
-      select from jsonb_to_recordset(p_lines) as x(width numeric, length numeric, quantity numeric, rate numeric, thickness text)
+      select from jsonb_to_recordset(p_lines) as x(width numeric, length numeric, quantity numeric, rate numeric, thickness text, board_type text, floor text)
       where (width between .01 and 50 and scale(width) <= 2
         and length between .01 and 50 and scale(length) <= 2
         and quantity between 1 and 99999 and trunc(quantity) = quantity
         and rate between 0 and 1000 and scale(rate) <= 4
-        and length(thickness) <= 40) is not true
+        and length(thickness) <= 40
+        and coalesce(board_type, 'standard') in ('standard', 'Type C', 'DensShield')
+        and coalesce(floor, 'main') in ('main', 'second', 'third', 'basement')) is not true
     ) then raise exception 'invalid_drywall'; end if;
 
     select jsonb_agg(jsonb_build_object(
       'width', width, 'length', length, 'quantity', quantity, 'rate', rate,
-      'thickness', thickness, 'area', width * length * quantity,
+      'thickness', thickness, 'board_type', coalesce(board_type, 'standard'),
+      'floor', coalesce(floor, 'main'), 'area', width * length * quantity,
       'total', round(width * length * quantity * rate, 2)
     ) order by ordinal), sum(width * length * quantity), sum(round(width * length * quantity * rate, 2))
     into v_lines, v_area, v_total
-    from rows from (jsonb_to_recordset(p_lines) as (width numeric, length numeric, quantity numeric, rate numeric, thickness text))
-      with ordinality as x(width, length, quantity, rate, thickness, ordinal);
+    from rows from (jsonb_to_recordset(p_lines) as (width numeric, length numeric, quantity numeric, rate numeric, thickness text, board_type text, floor text))
+      with ordinality as x(width, length, quantity, rate, thickness, board_type, floor, ordinal);
 
     insert into paycheckrb.drywall_receivables(site_id, lines, area, total)
-    values (p_site, v_lines, v_area, v_total)
+    values (p_site, coalesce(v_lines, '[]'::jsonb), coalesce(v_area, 0), coalesce(v_total, 0))
     on conflict (site_id) do update set lines = excluded.lines, area = excluded.area, total = excluded.total;
   end if;
 
@@ -62,7 +65,8 @@ create table paycheckrb.drywall_catalog (
   length numeric not null check (length between .01 and 50 and scale(length) <= 2),
   thickness text not null check (length(thickness) <= 40),
   rate numeric not null check (rate between 0 and 1000 and scale(rate) <= 4),
-  primary key (width, length, thickness)
+  board_type text not null default 'standard' check (board_type in ('standard', 'Type C', 'DensShield')),
+  primary key (width, length, thickness, board_type)
 );
 alter table paycheckrb.drywall_catalog enable row level security;
 revoke all on paycheckrb.drywall_catalog from public, anon, authenticated;
@@ -74,13 +78,13 @@ begin
   if not found then raise exception 'forbidden'; end if;
 
   if p_board is not null then
-    insert into paycheckrb.drywall_catalog(width, length, thickness, rate)
+    insert into paycheckrb.drywall_catalog(width, length, thickness, rate, board_type)
     values ((p_board->>'width')::numeric, (p_board->>'length')::numeric,
-      p_board->>'thickness', (p_board->>'rate')::numeric)
-    on conflict (width, length, thickness) do update set rate = excluded.rate;
+      p_board->>'thickness', (p_board->>'rate')::numeric, coalesce(p_board->>'board_type', 'standard'))
+    on conflict (width, length, thickness, board_type) do update set rate = excluded.rate;
   end if;
 
-  return (select coalesce(jsonb_agg(to_jsonb(c) order by c.width, c.length, c.thickness), '[]')
+  return (select coalesce(jsonb_agg(to_jsonb(c) order by c.board_type, c.thickness, c.width, c.length), '[]')
     from paycheckrb.drywall_catalog c);
 end;
 $$;

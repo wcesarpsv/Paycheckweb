@@ -2,18 +2,19 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../../lib/browser-api';
-import { drywallLine } from '../../lib/drywall.mjs';
+import { drywallFloors, drywallLine, drywallTypes } from '../../lib/drywall.mjs';
 import { useLanguage } from '../language';
 
-const blankBoard = { width: '4', length: '', thickness: '', rate: '' };
-const dimensions = board => [board.width + ' × ' + board.length + ' ft', board.thickness && board.thickness + '″'].filter(Boolean).join(' · ');
+const blankBoard = { width: '4', length: '', thickness: '', rate: '', board_type: 'standard' };
+const boardKey = board => JSON.stringify([board.board_type ?? 'standard', board.thickness, Number(board.width), Number(board.length)]);
+const groupKey = board => JSON.stringify([board.board_type ?? 'standard', board.thickness, Number(board.width)]);
 
 export default function Drywall({ site, onClose }) {
   const { t, money, number, message } = useLanguage();
   const [boards, setBoards] = useState(null);
   const [lines, setLines] = useState([]);
   const [board, setBoard] = useState(blankBoard);
-  const [selection, setSelection] = useState('');
+  const [floor, setFloor] = useState('main');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,7 +35,23 @@ export default function Drywall({ site, onClose }) {
     return () => { live = false; };
   }, [path]);
 
-  const amounts = lines.map(drywallLine);
+  const amounts = lines.filter(line => line.quantity !== '' && line.quantity !== '0').map(drywallLine);
+  const floorNames = {
+    main: t('Main floor', 'Térreo'), second: t('2nd floor', '2º andar'),
+    third: t('3rd floor', '3º andar'), basement: t('Basement', 'Subsolo'),
+  };
+  const existing = lines.filter(line => (line.floor ?? 'main') === floor);
+  const cells = [...existing, ...(boards || []).filter(board =>
+    !existing.some(line => boardKey(line) === boardKey(board))
+  ).map(board => ({ ...board, floor, quantity: '', key: boardKey(board) }))];
+  const groups = new Map();
+  for (const cell of cells.sort((a, b) => Number(a.length) - Number(b.length))) {
+    const key = groupKey(cell);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(cell);
+  }
+  const typeName = type => type === 'standard' || !type ? t('Standard', 'Comum') : type;
+  const count = amounts.reduce((sum, line) => sum + (line?.quantity || 0), 0);
   const area = amounts.reduce((sum, line) => sum + Math.round((line?.area || 0) * 10000), 0) / 10000;
   const total = amounts.reduce((sum, line) => sum + Math.round((line?.total || 0) * 100), 0) / 100;
 
@@ -47,7 +64,6 @@ export default function Drywall({ site, onClose }) {
       if (type === 'catalog') {
         const result = await request(catalog, board);
         setBoards(result.boards);
-        setSelection('');
         setBoard(blankBoard);
       } else {
         await request(path, { lines: amounts });
@@ -60,10 +76,12 @@ export default function Drywall({ site, onClose }) {
     }
   }
 
-  function addLine() {
-    const choice = { ...boards[Number(selection)], quantity: '' };
-    setLines(previous => [...previous, { ...choice, key: crypto.randomUUID() }]);
-    setSelection('');
+  function setQuantity(cell, quantity) {
+    setLines(previous => {
+      const current = previous.find(line => line.key === cell.key && (line.floor ?? 'main') === floor);
+      return current ? previous.map(line => line === current ? { ...line, quantity } : line) :
+        [...previous, { ...cell, floor, quantity }];
+    });
     setNotice('');
   }
 
@@ -76,9 +94,13 @@ export default function Drywall({ site, onClose }) {
     {notice && <p role="status">{notice === 'catalog' ? t('Board type saved.', 'Tipo de placa salvo.') : t('Drywall worksheet saved.', 'Cálculo de drywall salvo.')}</p>}
     {boards === null && !error && <p role="status">{t('Loading…', 'Carregando…')}</p>}
     {boards !== null && <>
+      <details>
+        <summary>{t('Board catalog', 'Catálogo de placas')}</summary>
       <form onSubmit={event => save(event, 'catalog')} className="stack">
-        <h3>{t('Board catalog', 'Catálogo de placas')}</h3>
         <div className="fields">
+          <label>{t('Board type', 'Tipo de placa')}<select value={board.board_type} onChange={e => setBoard({ ...board, board_type: e.target.value })}>
+            {drywallTypes.map(type => <option key={type} value={type}>{typeName(type)}</option>)}
+          </select></label>
           <label>{t('Width (ft)', 'Largura (pés)')}<input type="number" required min=".01" max="50" step=".01" value={board.width} onChange={e => setBoard({ ...board, width: e.target.value })} /></label>
           <label>{t('Length (ft)', 'Comprimento (pés)')}<input type="number" required min=".01" max="50" step=".01" value={board.length} onChange={e => setBoard({ ...board, length: e.target.value })} /></label>
           <label>{t('Thickness (in)', 'Espessura (polegadas)')}<input placeholder="1/2" maxLength={40} value={board.thickness} onChange={e => setBoard({ ...board, thickness: e.target.value })} /></label>
@@ -86,33 +108,31 @@ export default function Drywall({ site, onClose }) {
         </div>
         <div className="row"><button className="button secondary" disabled={busy || !drywallLine({ ...board, quantity: 1 })}>{t('Save board type', 'Salvar tipo de placa')}</button></div>
       </form>
+      </details>
       <form onSubmit={event => save(event, 'worksheet')} className="stack">
         <h3>{t('Boards counted at this job site', 'Placas contadas nesta obra')}</h3>
-        <div className="row">
-          <label>{t('Board type', 'Tipo de placa')}<select value={selection} onChange={e => setSelection(e.target.value)}>
-            <option value="">{t('Select from catalog', 'Selecione no catálogo')}</option>
-            {boards.map((item, index) => <option key={dimensions(item)} value={index}>{dimensions(item)} · {item.rate} CAD/ft²</option>)}
-          </select></label>
-          <button type="button" className="button secondary" disabled={busy || selection === '' || lines.length >= 100} onClick={addLine}>{t('Add board line', 'Adicionar linha de placas')}</button>
+        <div className="row" role="group" aria-label={t('Floor', 'Andar')}>
+          {drywallFloors.map(value => <button key={value} type="button" className={'button' + (floor === value ? '' : ' secondary')}
+            aria-pressed={floor === value} onClick={() => setFloor(value)}>{floorNames[value]}</button>)}
         </div>
-        {lines.map((line, index) => <fieldset className="card fields" key={line.key} disabled={busy}>
-          <legend>{dimensions(line)}</legend>
-          <label>{t('Quantity', 'Quantidade')}<input type="number" required min="1" max="99999" step="1" value={line.quantity} onChange={e => {
-            const quantity = e.target.value;
-            setLines(previous => previous.map((item, i) => i === index ? { ...item, quantity } : item));
-            setNotice('');
-          }} /></label>
-          <p>{number(amounts[index]?.area || 0)} ft² · {line.rate} CAD/ft²<br />
-            {money(drywallLine({ ...line, quantity: 1 }).total)} {t('per board', 'por placa')} · <strong>{money(amounts[index]?.total || 0)}</strong>
-          </p>
-          <div><button type="button" className="button secondary" onClick={() => {
-            setLines(previous => previous.filter((_, i) => i !== index));
-            setNotice('');
-          }}>{t('Remove line', 'Remover linha')}</button></div>
-        </fieldset>)}
+        {!cells.length && <p className="muted">{t('Add a board to the catalog to start counting.', 'Cadastre uma placa no catálogo para começar a contagem.')}</p>}
+        {[...groups].map(([key, group]) => {
+          const first = group[0];
+          const legend = [typeName(first.board_type), first.thickness ? first.thickness + '″' : null,
+            first.width + ' ' + t('ft wide', 'pés de largura')].filter(Boolean).join(' · ');
+          return <fieldset key={key} className="card drywall-size-grid" disabled={busy}>
+            <legend>{legend}</legend>
+            {group.map(cell => <label key={cell.key}>{cell.length}′
+              <input aria-label={legend + ' · ' + cell.length + '′ · ' + t('Quantity', 'Quantidade')}
+                type="number" inputMode="numeric" min="0" max="99999" step="1"
+                placeholder="0" value={cell.quantity} onChange={e => setQuantity(cell, e.target.value)} />
+            </label>)}
+          </fieldset>;
+        })}
+        <p>{t('Total boards', 'Total de placas')} <strong>{number(count)}</strong></p>
         <p>{t('Total area', 'Área total')} <strong>{number(area)} ft²</strong></p>
         <p>{t('Total receivable from contractor', 'Total a receber do contratante')} <strong>{money(total)}</strong></p>
-        <div><button className="button" disabled={busy || !amounts.length || amounts.some(line => !line)}>{t('Save drywall worksheet', 'Salvar cálculo de drywall')}</button></div>
+        <div><button className="button" disabled={busy || !lines.length || amounts.length > 100 || amounts.some(line => !line)}>{t('Save drywall worksheet', 'Salvar cálculo de drywall')}</button></div>
       </form>
     </>}
   </section>;

@@ -188,3 +188,5 @@ details[open] > summary { margin-bottom: .8rem; }
 @media print { .payroll-table { min-width: 0; } }
 .dashboard-note { font-size: .82rem; }
 .dashboard-note strong { color: var(--ink); margin-inline-start: .35rem; }
+.drywall-size-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: .65rem; margin: 0; }
+.drywall-size-grid legend { padding: 0 .35rem; font-weight: 650; }
